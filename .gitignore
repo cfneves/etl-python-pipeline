@@ -1,0 +1,17 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Cache Python
+__pycache__/
+*.pyc
+
+# Logs
+logs/
+
+# Dados grandes ou sensíveis (opcional manter local)
+data/raw/*.csv
+
+# Sistema
+.DS_Store
+Thumbs.db
