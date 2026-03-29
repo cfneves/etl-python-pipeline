@@ -1,0 +1,202 @@
+================================================================================
+CONTEXT FILE — ETL CENIPA Pipeline
+Leia este arquivo antes de qualquer manutenção no projeto.
+================================================================================
+
+REPOSITÓRIO
+  GitHub  : https://github.com/cfneves/etl-python-pipeline
+  Owner   : cfneves
+  Branch  : main
+
+APP ONLINE
+  Streamlit : https://etl-python-pipeline-cfn.streamlit.app/
+
+--------------------------------------------------------------------------------
+O QUE É O PROJETO
+--------------------------------------------------------------------------------
+Pipeline ETL completo em Python que processa dados públicos de ocorrências
+aeronáuticas do CENIPA (Centro de Investigação e Prevenção de Acidentes
+Aeronáuticos — Força Aérea Brasileira).
+
+O fluxo vai do CSV bruto até dados prontos para análise, seguindo o padrão
+Medallion (Raw → Processed → Curated). Inclui um dashboard interativo em
+Streamlit com gráficos e execução do pipeline pela interface.
+
+Objetivo: projeto de portfólio para estudo e prática de engenharia de dados.
+
+FONTE DOS DADOS
+  CENIPA: https://www2.fab.mil.br/cenipa/
+  Caminho: Acesso à informação → Dados abertos → Base de ocorrências aeronáuticas
+  Arquivo esperado: data/raw/ocorrencia.csv (não versionado no git — baixar manualmente)
+
+--------------------------------------------------------------------------------
+STACK TECNOLÓGICA
+--------------------------------------------------------------------------------
+  Python      3.11+
+  Pandas      2.1.4       — manipulação de dados
+  Pandera     0.18.3      — validação de schema por camada
+  PyArrow     14.0.2      — leitura/escrita Parquet
+  Streamlit   1.32.0      — dashboard interativo
+  Plotly      5.19.0      — gráficos
+  SQLite                  — destino opcional de carga
+  Jupyter                 — notebooks de exploração por etapa
+  NumPy       1.26.4
+  JupyterLab  4.0.9
+
+--------------------------------------------------------------------------------
+ESTRUTURA DE PASTAS
+--------------------------------------------------------------------------------
+  etl-python-pipeline-main/
+  │
+  ├── app.py                        # Dashboard Streamlit (4 páginas)
+  ├── requirements.txt              # Dependências do projeto
+  ├── CONTEXT.txt                   # Este arquivo
+  │
+  ├── src/
+  │   ├── main.py                   # Ponto de entrada — executa o pipeline completo
+  │   ├── extract.ipynb             # Notebook de exploração — etapa Extract
+  │   ├── transform.ipynb           # Notebook de exploração — etapa Transform
+  │   ├── load.ipynb                # Notebook de exploração — etapa Load
+  │   └── etl/
+  │       ├── config.py             # Caminhos e configurações (classe Paths)
+  │       ├── extract.py            # Lê CSV, aplica tipos, valida com Pandera
+  │       ├── transform.py          # Normaliza, deriva colunas, valida novamente
+  │       ├── load.py               # Grava Parquet / CSV / SQLite
+  │       ├── pipeline.py           # Orquestra extract → transform → load
+  │       ├── logger.py             # Configura logging (console + arquivo)
+  │       └── __init__.py
+  │
+  ├── data/
+  │   ├── raw/
+  │   │   └── ocorrencia.csv        # NÃO versionado (.gitignore) — baixar do CENIPA
+  │   ├── processed/
+  │   │   └── ocorrencia_extraida.parquet    # Saída do Extract
+  │   └── curated/
+  │       ├── ocorrencia_modelada.parquet    # Saída do Transform
+  │       ├── ocorrencia_publicada.parquet   # Saída do Load (destino principal)
+  │       ├── ocorrencia_modelada.csv        # Saída opcional (EXPORT_CSV)
+  │       └── dw_ocorrencias.sqlite          # Saída opcional (LOAD_SQLITE)
+  │
+  └── logs/
+      └── etl.log                   # Log gerado automaticamente ao rodar o pipeline
+
+--------------------------------------------------------------------------------
+COMO O PIPELINE FUNCIONA
+--------------------------------------------------------------------------------
+1. EXTRACT  (src/etl/extract.py)
+   - Lê data/raw/ocorrencia.csv (sep=";", encoding=utf-8)
+   - Corrige tipos: string, Int64, datetime
+   - Valida schema com Pandera (tipos, formato de hora, tamanho de UF, nulos)
+   - Salva em data/processed/ocorrencia_extraida.parquet
+
+2. TRANSFORM  (src/etl/transform.py)
+   - Lê o Parquet da etapa anterior
+   - Normaliza texto (strip, upper em UF)
+   - Deriva colunas: ano_ocorrencia, mes_ocorrencia, dia_ocorrencia, flg_possui_recomendacao
+   - Valida novamente com Pandera
+   - Salva em data/curated/ocorrencia_modelada.parquet
+
+3. LOAD  (src/etl/load.py)
+   Modo configurável via load_mode em src/main.py:
+   - PUBLISH_PARQUET  → data/curated/ocorrencia_publicada.parquet  (padrão)
+   - EXPORT_CSV       → data/curated/ocorrencia_modelada.csv
+   - LOAD_SQLITE      → data/curated/dw_ocorrencias.sqlite (tabela: ocorrencia_modelada)
+   - ALL              → executa os três destinos acima
+
+COLUNAS PRINCIPAIS NO DATASET FINAL
+  codigo_ocorrencia        Int64
+  codigo_ocorrencia2       Int64
+  ocorrencia_classificacao string   (ex: ACIDENTE, INCIDENTE GRAVE)
+  ocorrencia_cidade        string
+  ocorrencia_uf            string   (2 chars, uppercase)
+  ocorrencia_aerodromo     string   (nullable)
+  ocorrencia_dia           datetime64[ns]
+  ocorrencia_hora          string   (formato HH:MM ou HH:MM:SS)
+  total_recomendacoes      Int64
+  ano_ocorrencia           Int64    (derivada)
+  mes_ocorrencia           Int64    (derivada, 1–12)
+  dia_ocorrencia           Int64    (derivada, 1–31)
+  flg_possui_recomendacao  boolean  (derivada)
+
+--------------------------------------------------------------------------------
+DASHBOARD STREAMLIT  (app.py)
+--------------------------------------------------------------------------------
+Quatro páginas na sidebar:
+
+  1. Visão Geral
+     - 4 cards de métricas: total, anos cobertos, estados, com recomendação
+     - Gráfico de barras: ocorrências por ano
+     - Gráfico de pizza: classificação das ocorrências
+     - Gráfico de barras horizontal: top 10 estados
+
+  2. Análise de Dados
+     - Filtros: ano, UF, classificação
+     - Distribuição mensal (barras)
+     - Recomendações por classificação (barras horizontal)
+     - Tabela de dados interativa
+
+  3. Executar Pipeline
+     - Seleção do load_mode
+     - Verifica se o CSV de entrada existe
+     - Executa src/main.py via subprocess
+     - Exibe stdout/stderr e limpa o cache do Streamlit após execução
+
+  4. Logs do ETL
+     - Exibe as últimas N linhas de logs/etl.log
+     - Contagem de erros e avisos
+     - Botão para limpar o log
+
+OBSERVAÇÕES TÉCNICAS DO APP
+  - @st.cache_data em load_data() evita reler o Parquet a cada interação
+  - Após rodar o pipeline, st.cache_data.clear() força recarregamento dos dados
+  - Tema dark customizado via CSS injetado com st.markdown(unsafe_allow_html=True)
+  - O app lê ocorrencia_publicada.parquet; se não existir, cai para ocorrencia_modelada.parquet
+
+--------------------------------------------------------------------------------
+COMO RODAR LOCALMENTE
+--------------------------------------------------------------------------------
+  # 1. Criar e ativar ambiente virtual
+  python -m venv .venv
+  .venv\Scripts\activate          # Windows
+  source .venv/bin/activate       # Linux/macOS
+
+  # 2. Instalar dependências
+  pip install -r requirements.txt
+
+  # 3. Colocar o CSV de entrada
+  # Baixar do CENIPA e salvar em:
+  data/raw/ocorrencia.csv
+
+  # 4. Executar o pipeline
+  python src/main.py
+
+  # 5. Abrir o dashboard
+  streamlit run app.py
+
+--------------------------------------------------------------------------------
+GITIGNORE — O QUE NÃO É VERSIONADO
+--------------------------------------------------------------------------------
+  .venv/              ambiente virtual
+  __pycache__/        cache Python
+  logs/               arquivo de log (gerado em runtime)
+  data/raw/*.csv      CSV bruto (baixar manualmente do CENIPA)
+
+--------------------------------------------------------------------------------
+HISTÓRICO DE DESENVOLVIMENTO (resumo)
+--------------------------------------------------------------------------------
+  Versão inicial   Pipeline ETL modular com extract/transform/load, Pandera e Parquet
+  2026-03-29       Adicionado app.py (Streamlit dashboard, 4 páginas, tema dark)
+                   README.md reescrito (linguagem clara, tabelas, sem emojis excessivos)
+                   requirements.txt atualizado com streamlit e plotly
+                   Repositório GitHub atualizado: descrição, topics e homepage
+
+--------------------------------------------------------------------------------
+PRÓXIMAS EVOLUÇÕES SUGERIDAS
+--------------------------------------------------------------------------------
+  - Adicionar orquestrador (Apache Airflow ou Prefect) para agendamento do pipeline
+  - Incluir testes unitários (pytest) para as funções de transform e validate
+  - Adicionar mais fontes do CENIPA (aeronaves, fatalidades) e cruzar com ocorrências
+  - Deploy do Streamlit com dados atualizados automaticamente (cron + GitHub Actions)
+  - Adicionar mapa de ocorrências por estado (plotly choropleth)
+
+================================================================================
